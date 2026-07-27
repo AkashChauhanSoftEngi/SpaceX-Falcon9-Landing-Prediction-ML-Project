@@ -1,448 +1,119 @@
-# SpaceX Falcon 9 Landing Prediction Web Application
+# 🚀 SpaceX Falcon 9 Landing Prediction
 
-## Demo
-You can view the live deployment here: https://spacex-falcon9-landing-prediction-ml.onrender.com/
+**Predicting first-stage booster landing outcomes with a calibrated ML pipeline — deployed as a live, interactive web app.**
 
-## Overview
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?style=for-the-badge&logo=render)](https://spacex-falcon9-landing-prediction-ml.onrender.com/)
+[![Python](https://img.shields.io/badge/Python-3.10-blue?style=for-the-badge&logo=python)](https://www.python.org/)
+[![Flask](https://img.shields.io/badge/Flask-Backend-black?style=for-the-badge&logo=flask)](https://flask.palletsprojects.com/)
+[![Scikit--Learn](https://img.shields.io/badge/scikit--learn-ML-orange?style=for-the-badge&logo=scikit-learn)](https://scikit-learn.org/)
 
-This application predicts whether a SpaceX Falcon 9 first-stage booster will successfully land based on historical launch data.
-
-The system combines:
-
-- Flask Web Framework
-- Scikit-Learn Machine Learning Pipeline
-- Decision Tree Classifier
-- Probability Calibration
-- Dynamic HTML Form Generation
-
-The model is trained automatically when the application starts and serves predictions through a web interface.
+**🔗 Try it live:** [spacex-falcon9-landing-prediction-ml.onrender.com](https://spacex-falcon9-landing-prediction-ml.onrender.com/)
+*(hosted on Render's free tier — first load may take ~30-50s to spin up)*
 
 ---
 
-# System Architecture
+## The Problem
 
-```text
+SpaceX advertises Falcon 9 launches at $62M, while competitors charge upward of $165M — the difference comes almost entirely from **reusing the first-stage booster**. Whether a booster lands successfully is not public knowledge in advance, but it's the single biggest driver of launch cost.
+
+This project builds a machine learning system that predicts landing outcomes from historical launch data — the same kind of estimate a competing launch provider would build to bid intelligently against SpaceX.
+
+---
+
+## Dataset
+
+The data covers **90 historical Falcon 9 launches**, collected via the SpaceX REST API and supplemented with Wikipedia web scraping, then cleaned and feature-engineered across the notebook's EDA stage.
+
+| File | Rows × Cols | Contains |
+|---|---|---|
+| [`dataset_part_2.csv`](https://cf-courses-data.s3.us.cloud-object-storage.appdomain.cloud/IBM-DS0321EN-SkillsNetwork/datasets/dataset_part_2.csv) | 90 × 1 target | `Class` — `1` = successful landing, `0` = failed landing |
+| [`dataset_part_3.csv`](https://cf-courses-data.s3.us.cloud-object-storage.appdomain.cloud/IBM-DS0321EN-SkillsNetwork/datasets/dataset_part_3.csv) | 90 × 83 features | Pre-engineered, one-hot encoded features — flight number, payload mass, and dummy columns for orbit type, launch site, booster version, and grid fins/legs/reuse status |
+
+The feature set is deliberately small in row count (90 launches) but wide in encoded categories — this is why model selection leaned on 10-fold cross-validated accuracy rather than the 18-row held-out test split, which is too small to reliably separate close model performance on its own.
+
+---
+
+## What This Project Demonstrates
+
+This isn't a notebook screenshot — it's a full pipeline taken from raw data to a **live, publicly deployed product**:
+
+| Stage | What was done |
+|---|---|
+| **Data Collection** | SpaceX REST API + Wikipedia web scraping for historical launch records |
+| **EDA** | Pandas, Matplotlib, Seaborn — identifying which features actually separate landings from failures |
+| **Feature Engineering** | One-hot encoding of categorical launch data (orbit, launch site, booster version) |
+| **Model Selection** | 4 candidate models tuned via `GridSearchCV` (cv=10): Logistic Regression, SVM, Decision Tree, KNN |
+| **Model Choice** | Decision Tree — highest cross-validated accuracy (87.5%) across all candidates, not just best on the small 18-row test split |
+| **Calibration** | Wrapped the tree in `CalibratedClassifierCV` so confidence scores reflect real probabilities, not just raw leaf purity |
+| **Deployment** | Flask backend, dynamically generated form, trained once at startup, live on Render |
+
+---
+
+## Engineering Decisions Worth Noting
+
+A few choices in this build go beyond "get the model working" and reflect production-thinking:
+
+- **Calibrated probabilities, not raw tree output.** A shallow decision tree on ~72 training rows produces plenty of pure leaves — meaning naive `predict_proba()` often reports 100%/0% confidence even when that's not justified. `CalibratedClassifierCV` corrects this so the confidence score shown to a user is honest.
+- **Dynamic form generation.** The web form isn't hardcoded — it's generated directly from the training data's columns. If the dataset changes, the form updates automatically and can't drift out of sync with what the model expects.
+- **Smart, defensible demo defaults.** Instead of pre-filling the form with column-wise medians/modes (which can stitch together a feature combination that never occurred in a real launch), the app pre-fills it with an **actual historical launch** that the model confidently and correctly predicts — so the first thing a visitor sees is a real, honest example, not a synthetic best-case.
+- **Reproducibility.** Random seeds are fixed throughout (`random_state=2`) so the same predictions and accuracy numbers reproduce on every deploy, not just once.
+
+---
+
+## Architecture
+
+```
 User
   │
   ▼
-Flask Web Interface
+Flask Web Interface  →  Input Validation  →  Feature Vector Construction
   │
   ▼
-Input Validation
-  │
-  ▼
-Feature Vector Construction
-  │
-  ▼
-StandardScaler
-  │
-  ▼
-Decision Tree Model
-  │
-  ▼
-Prediction + Confidence Score
+StandardScaler  →  Calibrated Decision Tree  →  Prediction + Confidence Score
   │
   ▼
 HTML Response
 ```
 
----
-
-# Dataset
-
-The application uses two datasets provided by IBM Data Science Capstone.
-
-## Target Dataset
-
-```text
-dataset_part_2.csv
-```
-
-Contains:
-
-```text
-Class
-```
-
-Where:
-
-```text
-1 = Successful Landing
-0 = Failed Landing
-```
+Model training happens **once at application startup**, not on every request — keeping prediction latency low while still training from source data every time the app boots.
 
 ---
 
-## Feature Dataset
+## Tech Stack
 
-```text
-dataset_part_3.csv
-```
-
-Contains:
-
-```text
-FlightNumber
-PayloadMass
-Orbit_GTO
-Orbit_LEO
-LaunchSite_CCAFS
-...
-```
-
-The dataset is already preprocessed and one-hot encoded.
+- **Backend:** Python, Flask
+- **ML:** scikit-learn (`DecisionTreeClassifier`, `CalibratedClassifierCV`, `StandardScaler`, `GridSearchCV`)
+- **Data:** Pandas, NumPy
+- **Deployment:** Render (Gunicorn-ready for production WSGI)
 
 ---
 
-# Machine Learning Pipeline
+## Project Structure
 
-The application follows the same workflow used in the original notebook.
-
-## Step 1 — Load Dataset
-
-```python
-data = pd.read_csv(DATA_URL_Y)
-X = pd.read_csv(DATA_URL_X)
 ```
-
-Loads:
-
-```text
-Features (X)
-Labels (Y)
-```
-
----
-
-## Step 2 — Standardization
-
-```python
-SCALER = StandardScaler()
-X_scaled = SCALER.fit_transform(X)
-```
-
-Purpose:
-
-- Normalize feature values
-- Improve model stability
-- Match notebook workflow
-
----
-
-## Step 3 — Train/Test Split
-
-```python
-train_test_split(
-    X_scaled,
-    Y,
-    test_size=0.2,
-    random_state=2
-)
-```
-
-Split:
-
-```text
-80% Training
-20% Testing
-```
-
----
-
-## Step 4 — Model Training
-
-### Selected Model
-
-```text
-Decision Tree Classifier
-```
-
-Reason:
-
-The original notebook reported the highest cross-validation accuracy among all evaluated models.
-
-### Hyperparameters
-
-```python
-{
-    "criterion": "entropy",
-    "max_depth": 4,
-    "max_features": "sqrt",
-    "min_samples_leaf": 4,
-    "min_samples_split": 5,
-    "splitter": "random",
-    "random_state": 2
-}
-```
-
----
-
-## Step 5 — Probability Calibration
-
-The Decision Tree is wrapped using:
-
-```python
-CalibratedClassifierCV
-```
-
-Purpose:
-
-```text
-Convert raw tree probabilities
-into smoother and more reliable confidence scores.
-```
-
-Without calibration:
-
-```text
-Prediction = 100%
-```
-
-may simply mean:
-
-```text
-All training samples in a leaf belonged to one class.
-```
-
-Calibration provides more realistic probabilities.
-
----
-
-# Application Startup
-
-The application trains the model once during startup.
-
-```python
-train_model()
-```
-
-Outputs:
-
-```text
-Trained Model
-Scaler
-Feature Metadata
-Default Form Values
-Performance Statistics
-```
-
-Stored globally for future requests.
-
----
-
-# Dynamic Form Generation
-
-The form is automatically generated from the dataset columns.
-
-Example:
-
-```text
-Orbit
-Launch Site
-Booster Version
-```
-
-Advantages:
-
-- No hardcoded dropdown values
-- Automatically adapts to dataset changes
-- Prevents feature mismatch
-
----
-
-# Smart Default Values
-
-Instead of using arbitrary values, the application:
-
-1. Evaluates all historical launches
-2. Finds a successful launch
-3. Selects the one with the highest predicted confidence
-
-This launch is used to prepopulate the form.
-
-Benefits:
-
-```text
-Realistic Example
-Valid Feature Combination
-Strong Demonstration Scenario
-```
-
----
-
-# Flask Routes
-
-## Home Route
-
-```python
-GET /
-```
-
-Function:
-
-```python
-index()
-```
-
-Responsibilities:
-
-- Render input form
-- Display model information
-- Populate default values
-
----
-
-## Prediction Route
-
-```python
-POST /predict
-```
-
-Function:
-
-```python
-predict()
-```
-
-Responsibilities:
-
-1. Receive form data
-2. Build feature vector
-3. Scale input
-4. Generate prediction
-5. Calculate confidence score
-6. Render result page
-
----
-
-# Feature Vector Construction
-
-Function:
-
-```python
-build_feature_vector()
-```
-
-Purpose:
-
-Convert user input into the exact feature format expected by the model.
-
-Example:
-
-Input:
-
-```text
-Orbit = LEO
-LaunchSite = CCAFS
-PayloadMass = 5000
-```
-
-Generated Vector:
-
-```text
-[120,5000,1,0,0,1,0,0,...]
-```
-
-Column ordering exactly matches training data.
-
----
-
-# Prediction Workflow
-
-```text
-User Input
-      │
-      ▼
-build_feature_vector()
-      │
-      ▼
-SCALER.transform()
-      │
-      ▼
-MODEL.predict()
-      │
-      ▼
-MODEL.predict_proba()
-      │
-      ▼
-Prediction Result
-```
-
----
-
-# Response Structure
-
-Example:
-
-```python
-{
-    "label": "Landing predicted",
-    "success": True,
-    "confidence": 94.2
-}
-```
-
----
-
-# Performance Information
-
-The application stores:
-
-```python
-TRAIN_INFO
-```
-
-Including:
-
-```text
-Number of Samples
-Number of Features
-Model Type
-Test Accuracy
-Demo Confidence
-```
-
-Displayed on the user interface.
-
----
-
-# Project Structure
-
-```text
 project/
 │
-├── app.py
-│
+├── app.py                # Flask app: training pipeline + routes
+├── SpaceX_Machine_Learning_Prediction.ipynb   # Full EDA + model comparison notebook
 ├── templates/
 │   └── index.html
-│
 ├── static/
-│
 ├── requirements.txt
-│
 └── README.md
 ```
 
 ---
 
-# Deployment Notes
-
-The application supports:
-
-```text
-Local Execution
-Gunicorn
-Cloud Platforms
-Containerized Deployment
-```
-
-Startup Command:
+## Run It Locally
 
 ```bash
+git clone https://github.com/AkashChauhanSoftEngi/SpaceX-Falcon9-Landing-Prediction-ML-Project.git
+cd SpaceX-Falcon9-Landing-Prediction-ML-Project
+pip install -r requirements.txt
 python app.py
 ```
 
-Production Example:
+App runs at `http://localhost:5000`. For production:
 
 ```bash
 gunicorn app:app
@@ -450,55 +121,17 @@ gunicorn app:app
 
 ---
 
-# End-to-End Flow
+## Notebook vs. App
 
-```text
-Application Starts
-        │
-        ▼
-Load Datasets
-        │
-        ▼
-Train Model
-        │
-        ▼
-User Opens Website
-        │
-        ▼
-GET /
-        │
-        ▼
-Display Form
-        │
-        ▼
-User Enters Features
-        │
-        ▼
-POST /predict
-        │
-        ▼
-Create Feature Vector
-        │
-        ▼
-Scale Features
-        │
-        ▼
-Predict Landing
-        │
-        ▼
-Generate Confidence Score
-        │
-        ▼
-Render Result
-```
+The notebook (`SpaceX_Machine_Learning_Prediction.ipynb`) contains the full exploratory workflow — EDA, all 4 models compared side by side with confusion matrices, and the GridSearchCV tuning that led to the final model choice. `app.py` productionizes exactly that winning pipeline into a live service, rather than re-deriving it separately — so the deployed model's behavior is traceable back to a documented, reasoned experiment.
 
 ---
 
-# Key Design Decisions
+## Author
 
-- Uses the best-performing Decision Tree model from notebook experiments.
-- Uses calibrated probabilities for improved confidence estimates.
-- Generates forms dynamically from training columns.
-- Uses reproducible random seeds.
-- Trains once at startup for fast prediction latency.
-- Preserves feature ordering between training and inference.
+**Akash Chauhan**
+[GitHub](https://github.com/AkashChauhanSoftEngi) · Assistant Professor, CSE Department
+
+---
+
+*Dataset originally provided as part of the IBM Data Science Professional Certificate capstone; the modeling comparison, calibration, and full web deployment in this repository are original work built on top of that dataset.*
